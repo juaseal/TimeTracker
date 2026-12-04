@@ -220,7 +220,24 @@ public sealed class TimeRepository
     }
     public List<string> TasksForSummary(SummaryRow row)
     {
-        using var c=Open();using var q=c.CreateCommand();q.CommandText="SELECT activity,comment FROM sessions WHERE start >= $a AND start < $b AND project=$p AND epic=$e ORDER BY start";q.Parameters.AddWithValue("$a",row.Day.Date.ToString("O"));q.Parameters.AddWithValue("$b",row.Day.Date.AddDays(1).ToString("O"));q.Parameters.AddWithValue("$p",row.Project);q.Parameters.AddWithValue("$e",row.Epic);using var r=q.ExecuteReader();var result=new List<string>();var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);while(r.Read()){var activity=r.GetString(0).Trim();var comment=r.GetString(1).Trim();var line=string.IsNullOrWhiteSpace(comment)?activity:$"{activity} — {comment}";if(!string.IsNullOrWhiteSpace(line)&&seen.Add(line))result.Add(line);}return result;
+        var start=row.Day.Date;var endExclusive=start.AddDays(1);var now=DateTime.Now;
+        var roundingEnabled=BoolSetting("sap_rounding_enabled");
+        var roundingMinutes=int.TryParse(Setting("sap_rounding_minutes","30"),out var minutes)&&minutes is >=5 and <=30&&minutes%5==0?minutes:30;
+        return Range(start,endExclusive)
+            .Where(s=>s.Project==row.Project&&s.Epic==row.Epic)
+            .OrderBy(s=>s.Start).ThenBy(s=>s.Id)
+            .Select(s=>{
+                var clippedStart=s.Start>start?s.Start:start;
+                var end=s.End??now;var clippedEnd=end<endExclusive?end:endExclusive;
+                return new { Activity=s.Activity.Trim(),Comment=s.Comment.Trim(),Hours=Math.Max(0,(clippedEnd-clippedStart).TotalHours) };
+            })
+            .Where(s=>s.Hours>0)
+            .GroupBy(s=>(Activity:s.Activity.ToUpperInvariant(),Comment:s.Comment.ToUpperInvariant()))
+            .Select(group=>{
+                var first=group.First();
+                var label=string.IsNullOrWhiteSpace(first.Comment)?first.Activity:$"{first.Activity} — {first.Comment}";
+                return $"{SapRounding.Apply(group.Sum(s=>s.Hours),roundingEnabled,roundingMinutes):0.##} h — {label}";
+            }).ToList();
     }
     public List<WeekDayTotal> WeekDayTotals(DateTime day)
     {

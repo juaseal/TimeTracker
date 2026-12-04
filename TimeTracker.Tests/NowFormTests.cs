@@ -33,6 +33,10 @@ static class NowFormTests
             }
 
             project.SelectedItem="Conocimiento";Drain();
+            activity.SelectedIndex=-1;
+            activity.SelectedItem=activity.Items.OfType<ActivitySuggestion>().First();Drain();
+            Check(activity.Text==((ActivitySuggestion)activity.SelectedItem).Activity,"Seleccionar una actividad concatena la épica.");
+
             Check(activity.SelectedItem is ActivitySuggestion,"Falta la sugerencia antigua para reproducir el error.");
             Type(epic,"Reunión");comment.Text="Reunion con equipo";Start();Drain();
             Check(repo.Active()!.Epic=="Reunión","Start recuperó la épica antigua.");

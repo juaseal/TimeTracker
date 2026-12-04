@@ -1,6 +1,46 @@
 using TimeTracker;
 
 var failures=new List<string>();
+Run("Resumen: horas por actividad y comentario, limitadas al día",()=>{
+    using var fixture=new RepositoryFixture();var repo=fixture.Repository;
+    var day=new DateTime(2026,12,2);
+    void Add(double start,double end,string activity,string comment,string project="P",string epic="E")=>repo.Save(new SessionRow{Start=day.AddHours(start),End=day.AddHours(end),Project=project,Epic=epic,Activity=activity,Comment=comment});
+    Add(8,9,"Ticket","Revisión");Add(10,10.5,"Ticket","Revisión");
+    Add(11,11.25,"Ticket","Otro comentario");Add(12,12.5,"Otra tarea","Revisión");
+    Add(-1,0.5,"Nocturna","Anterior");Add(23.5,25,"Nocturna","Siguiente");
+    Add(13,14,"Sin comentario","");Add(14,15,"Ticket","Revisión","Otro");
+    Add(15,16,"Ticket","Revisión","P","Otra");Add(-1,0,"Fuera","");
+    var previous=System.Globalization.CultureInfo.CurrentCulture;
+    try
+    {
+        System.Globalization.CultureInfo.CurrentCulture=System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+        var lines=repo.TasksForSummary(new SummaryRow{Day=day,Project="P",Epic="E"});
+        Equal(6,lines.Count);Equal("0,5 h — Nocturna — Anterior",lines[0]);
+        True(lines.Contains("1,5 h — Ticket — Revisión"));
+        True(lines.Contains("0,25 h — Ticket — Otro comentario"));
+        True(lines.Contains("0,5 h — Otra tarea — Revisión"));
+        True(lines.Contains("0,5 h — Nocturna — Siguiente"));
+        True(lines.Contains("1 h — Sin comentario"));
+    }
+    finally{System.Globalization.CultureInfo.CurrentCulture=previous;}
+});
+
+Run("Resumen: respeta el redondeo configurado después de sumar sesiones",()=>{
+    using var fixture=new RepositoryFixture();var repo=fixture.Repository;var day=new DateTime(2026,12,2);
+    foreach(var hour in new[]{8,9})repo.Save(new SessionRow{Start=day.AddHours(hour),End=day.AddHours(hour).AddMinutes(10),Project="P",Epic="E",Activity="Ticket",Comment="Revisión"});
+    var row=new SummaryRow{Day=day,Project="P",Epic="E"};
+    var previous=System.Globalization.CultureInfo.CurrentCulture;
+    try
+    {
+        System.Globalization.CultureInfo.CurrentCulture=System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+        void Configure(bool enabled,string minutes)=>repo.SaveSettings(new Dictionary<string,string>{{"sap_rounding_enabled",enabled.ToString()},{"sap_rounding_minutes",minutes}});
+        Configure(true,"30");Equal("0,5 h — Ticket — Revisión",repo.TasksForSummary(row).Single());
+        Configure(true,"15");Equal("0,25 h — Ticket — Revisión",repo.TasksForSummary(row).Single());
+        Configure(false,"30");Equal("0,33 h — Ticket — Revisión",repo.TasksForSummary(row).Single());
+        Configure(true,"invalid");Equal("0,5 h — Ticket — Revisión",repo.TasksForSummary(row).Single());
+    }
+    finally{System.Globalization.CultureInfo.CurrentCulture=previous;}
+});
 Run("Iniciar la misma tarea no duplica sesiones",()=>{
     using var fixture=new RepositoryFixture();var repo=fixture.Repository;
     repo.Start("Proyecto","Épica","Actividad","Comentario");var started=repo.Active()!.Start;
